@@ -37,6 +37,7 @@ PARA 负责放到对的位置
 - [[03-Resources/README|03-Resources]]：暂时不属于项目或领域的参考资料。
 - [[工作产出飞轮/README|工作产出飞轮]]：交付拆成可复用资产，下次先引用再开工。
 - [[03-Resources/知识管理方法/README|知识管理方法]]：知识管理方法、PARA 和模板搭建资料。
+- [[03-Resources/MCP 与统一认证/README|MCP 与统一认证]]：MCP 网关三层授权、Keycloak SSO、JWT 与 OIDC。
 - [[04-Archives/README|04-Archives]]：已完成、暂停或过期内容。
 - [[05-Templates/README|05-Templates]]：学习项目、学习笔记、每周复盘、领域首页模板。
 
