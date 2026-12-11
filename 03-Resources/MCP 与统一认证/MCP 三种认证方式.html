@@ -1,0 +1,511 @@
+<title>MCP 三种认证方式</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="页面用三张流程图对比 LiteLLM 接入多个上游时的三种认证方式：client_credentials 服务账号、token exchange 用户身份交换、每用户 OAuth 授权。每张图标出用户是否参与、token 由谁签发、上游看到什么身份，最后附一张对比表和当前建议。适合排查 MCP 网关认证方案时查阅，也叫 MCP 认证、Keycloak 接入、服务账号换票。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+  :root {
+    --bg: #f5f8f7;
+    --surface: #ffffff;
+    --surface-2: #eaf0ed;
+    --fg: #16201c;
+    --muted: #586861;
+    --line: #c8d4cf;
+    --accent: #0f766e;
+    --accent-ink: #0a5d57;
+    --accent-soft: #d8efea;
+    --client: #2f6fb3;
+    --client-soft: #e2eef9;
+    --idp: #6d4db3;
+    --idp-soft: #efe8fb;
+    --warn: #955503;
+    --warn-soft: #faefd7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1513;
+      --surface: #17211e;
+      --surface-2: #1f2b27;
+      --fg: #e4ece8;
+      --muted: #9aaca4;
+      --line: #32423c;
+      --accent: #5fd4c4;
+      --accent-ink: #8ee7da;
+      --accent-soft: #123a35;
+      --client: #8fbdf0;
+      --client-soft: #1a2a3a;
+      --idp: #b9a3ec;
+      --idp-soft: #2a2140;
+      --warn: #f0b45c;
+      --warn-soft: #3a2c14;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1513;
+    --surface: #17211e;
+    --surface-2: #1f2b27;
+    --fg: #e4ece8;
+    --muted: #9aaca4;
+    --line: #32423c;
+    --accent: #5fd4c4;
+    --accent-ink: #8ee7da;
+    --accent-soft: #123a35;
+    --client: #8fbdf0;
+    --client-soft: #1a2a3a;
+    --idp: #b9a3ec;
+    --idp-soft: #2a2140;
+    --warn: #f0b45c;
+    --warn-soft: #3a2c14;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    padding-block: 2.5rem 4rem;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+  .page { max-width: 1020px; margin: 0 auto; }
+  .hero { display: flex; flex-direction: column; gap: 0.7rem; margin-bottom: 1.6rem; }
+  .eyebrow {
+    margin: 0;
+    font-family: "Space Grotesk", "Inter", sans-serif;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent-ink);
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(1.85rem, 4.4vw, 2.75rem);
+    line-height: 1.14;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .lede { margin: 0; max-width: 64ch; color: var(--muted); font-size: 1rem; line-height: 1.75; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem 1.25rem;
+    margin-top: 1.5rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.8rem; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .dot.client { background: var(--client); }
+  .dot.gateway { background: var(--accent); }
+  .dot.idp { background: var(--idp); }
+  .dot.upstream { background: var(--fg); }
+  .line-key { width: 26px; height: 0; border-top: 2px solid var(--accent); }
+  .line-key.dashed { border-top: 2px dashed var(--muted); }
+  .scheme {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: clamp(18px, 3vw, 28px);
+    margin-top: 1.4rem;
+  }
+  .scheme-head { display: flex; align-items: flex-start; gap: 0.9rem; flex-wrap: wrap; }
+  .num {
+    font-family: "Space Grotesk", "Inter", sans-serif;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    border-radius: 8px;
+    padding: 0.32rem 0.55rem;
+    margin-top: 0.15rem;
+  }
+  h2 { margin: 0; font-size: 1.22rem; line-height: 1.3; }
+  .kicker {
+    margin: 0.18rem 0 0;
+    font-family: "Space Grotesk", "Inter", sans-serif;
+    font-size: 0.76rem;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+  }
+  .verdict {
+    margin-left: auto;
+    align-self: center;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 0.32rem 0.75rem;
+    white-space: nowrap;
+  }
+  figure { margin: 1.1rem 0 0; }
+  .diagram { display: block; width: 100%; max-width: 520px; height: auto; margin: 0 auto; }
+  figcaption {
+    max-width: 58ch;
+    margin: 0.85rem auto 0;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1.65;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.7rem 1.6rem;
+    margin-top: 1.1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+  }
+  .facts p { margin: 0; font-size: 0.85rem; line-height: 1.65; color: var(--muted); }
+  .facts strong { color: var(--fg); font-weight: 600; }
+  .callout {
+    margin-top: 1rem;
+    padding: 0.72rem 0.9rem;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    background: var(--accent-soft);
+    color: var(--fg);
+    font-size: 0.84rem;
+    line-height: 1.6;
+  }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+  .compare { margin-top: 2.2rem; }
+  .compare h2 { font-size: 1.2rem; margin-bottom: 0.8rem; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  table { width: 100%; min-width: 660px; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 0.8rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.76rem;
+    letter-spacing: 0.03em;
+    background: var(--surface-2);
+  }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  .closing {
+    margin-top: 1.6rem;
+    padding: 1rem 1.1rem;
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    font-size: 0.88rem;
+    line-height: 1.7;
+    color: var(--muted);
+  }
+  .closing strong { color: var(--fg); }
+  footer { margin-top: 2rem; color: var(--muted); font-size: 0.76rem; }
+  @media (max-width: 640px) {
+    .facts { grid-template-columns: 1fr; }
+    .verdict { margin-left: 0; }
+  }
+
+  .diagram text { font-family: inherit; }
+  .node rect { stroke-width: 1.3; }
+  .node.client rect { fill: var(--client-soft); stroke: var(--client); }
+  .node.gateway rect { fill: var(--accent-soft); stroke: var(--accent); }
+  .node.idp rect { fill: var(--idp-soft); stroke: var(--idp); }
+  .node.upstream rect { fill: var(--surface-2); stroke: var(--fg); }
+  .node.user-note rect { fill: none; stroke: var(--muted); stroke-dasharray: 4 4; }
+  .node-name { fill: var(--fg); font-size: 15px; font-weight: 600; }
+  .node-sub { fill: var(--muted); font-size: 11px; }
+  .link-label { fill: var(--muted); font-size: 11px; }
+  .arrow { stroke: var(--accent); stroke-width: 1.5; fill: none; }
+  .arrow.muted { stroke: var(--muted); stroke-dasharray: 5 4; }
+  .badge rect { fill: var(--accent-soft); stroke: var(--accent); }
+  .badge text { fill: var(--accent-ink); font-size: 11px; font-weight: 600; }
+  .m-accent { fill: var(--accent); }
+  .m-muted { fill: var(--muted); }
+</style>
+
+<div class="page">
+  <header class="hero">
+    <p class="eyebrow">MCP 网关 · 认证方案</p>
+    <h1>谁去见上游，决定怎么认证</h1>
+    <p class="lede">同一个 MCP 网关，三种方式让上游看到不同的身份。下面三张图只画关键路径，标出 token 从哪来、用户要不要参与、上游最终看到谁。</p>
+    <div class="legend" aria-label="图中的角色和线条含义">
+      <span><i class="dot client"></i>Claude Code / 用户</span>
+      <span><i class="dot gateway"></i>LiteLLM 网关</span>
+      <span><i class="dot idp"></i>Keycloak / 授权服务器</span>
+      <span><i class="dot upstream"></i>上游服务</span>
+      <span><i class="line-key"></i>请求</span>
+      <span><i class="line-key dashed"></i>返回 token</span>
+    </div>
+  </header>
+
+  <section class="scheme" aria-labelledby="s1">
+    <div class="scheme-head">
+      <span class="num">01</span>
+      <div>
+        <h2>服务账号直连</h2>
+        <p class="kicker">client_credentials</p>
+      </div>
+      <span class="verdict">上游看到：一个服务账号</span>
+    </div>
+    <figure>
+      <svg class="diagram" viewBox="0 0 460 280" role="img" aria-label="Claude Code 带虚拟 key 连接 LiteLLM，LiteLLM 用 Keycloak 的服务账号换 token，再以 Bearer 调用上游；用户全程不登录。">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="m-accent" d="M0,0 L10,5 L0,10 z"/>
+          </marker>
+          <marker id="m1" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="m-muted" d="M0,0 L10,5 L0,10 z"/>
+          </marker>
+        </defs>
+
+        <g class="node client">
+          <rect x="20" y="20" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="43" text-anchor="middle">Claude Code</text>
+          <text class="node-sub" x="95" y="61" text-anchor="middle">MCP 客户端</text>
+        </g>
+        <g class="node gateway">
+          <rect x="20" y="110" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="133" text-anchor="middle">LiteLLM</text>
+          <text class="node-sub" x="95" y="151" text-anchor="middle">MCP 网关</text>
+        </g>
+        <g class="node idp">
+          <rect x="270" y="110" width="170" height="52" rx="10"/>
+          <text class="node-name" x="355" y="133" text-anchor="middle">Keycloak</text>
+          <text class="node-sub" x="355" y="151" text-anchor="middle">服务账号签发 token</text>
+        </g>
+        <g class="node upstream">
+          <rect x="20" y="205" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="228" text-anchor="middle">上游服务</text>
+          <text class="node-sub" x="95" y="246" text-anchor="middle">8080 管线</text>
+        </g>
+        <g class="node user-note">
+          <rect x="270" y="20" width="170" height="52" rx="10"/>
+          <text class="node-name" x="355" y="43" text-anchor="middle">用户</text>
+          <text class="node-sub" x="355" y="61" text-anchor="middle">不参与登录</text>
+        </g>
+
+        <line class="arrow" x1="95" y1="72" x2="95" y2="104" marker-end="url(#a1)"/>
+        <text class="link-label" x="103" y="92">虚拟 key</text>
+
+        <line class="arrow" x1="170" y1="130" x2="264" y2="130" marker-end="url(#a1)"/>
+        <text class="link-label" x="217" y="124" text-anchor="middle">① 取 token</text>
+
+        <line class="arrow muted" x1="270" y1="152" x2="176" y2="152" marker-end="url(#m1)"/>
+        <text class="link-label" x="217" y="172" text-anchor="middle">token, aud=pipeline-api</text>
+
+        <line class="arrow" x1="95" y1="162" x2="95" y2="199" marker-end="url(#a1)"/>
+        <text class="link-label" x="103" y="184">② Bearer</text>
+
+        <g class="badge">
+          <rect x="190" y="212" width="160" height="28" rx="14"/>
+          <text x="270" y="231" text-anchor="middle">上游看到：服务账号</text>
+        </g>
+      </svg>
+      <figcaption>LiteLLM 用 Keycloak 里的服务账号换 token，用户全程不登录。所有调用都是同一个身份。</figcaption>
+    </figure>
+    <div class="facts">
+      <p><strong>适合</strong>只读工具、内部系统、先把链路跑通。</p>
+      <p><strong>前提</strong>Keycloak 建服务账号 client，上游验 JWT 的 iss 和 aud。</p>
+      <p><strong>代价</strong>上游分不清具体用户，行级权限只能给到这个服务账号。</p>
+      <p><strong>体验</strong>token 五分钟自动续，不存用户凭证，也不怕会话过期。</p>
+    </div>
+    <p class="callout">OSS 版就能用，是现在先落地的方案。</p>
+  </section>
+
+  <section class="scheme" aria-labelledby="s2">
+    <div class="scheme-head">
+      <span class="num">02</span>
+      <div>
+        <h2>用户身份交换</h2>
+        <p class="kicker">token exchange · RFC 8693</p>
+      </div>
+      <span class="verdict">上游看到：真实用户</span>
+    </div>
+    <figure>
+      <svg class="diagram" viewBox="0 0 460 350" role="img" aria-label="用户先在 Keycloak 登录一次拿到用户 token，Claude Code 把 token 交给 LiteLLM，LiteLLM 去 Keycloak 换成面向 pipeline-api 的新 token，再调用上游，上游看到真实用户。">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="m-accent" d="M0,0 L10,5 L0,10 z"/>
+          </marker>
+          <marker id="m2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="m-muted" d="M0,0 L10,5 L0,10 z"/>
+          </marker>
+        </defs>
+
+        <g class="node client">
+          <rect x="20" y="20" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="43" text-anchor="middle">用户</text>
+          <text class="node-sub" x="95" y="61" text-anchor="middle">登录一次</text>
+        </g>
+        <g class="node idp">
+          <rect x="270" y="20" width="170" height="240" rx="10"/>
+          <text class="node-name" x="355" y="128" text-anchor="middle">Keycloak</text>
+          <text class="node-sub" x="355" y="148" text-anchor="middle">身份提供方</text>
+          <text class="node-sub" x="355" y="166" text-anchor="middle">签发和换票</text>
+        </g>
+        <g class="node client">
+          <rect x="20" y="110" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="133" text-anchor="middle">Claude Code</text>
+          <text class="node-sub" x="95" y="151" text-anchor="middle">MCP 客户端</text>
+        </g>
+        <g class="node gateway">
+          <rect x="20" y="200" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="223" text-anchor="middle">LiteLLM</text>
+          <text class="node-sub" x="95" y="241" text-anchor="middle">MCP 网关</text>
+        </g>
+        <g class="node upstream">
+          <rect x="20" y="290" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="313" text-anchor="middle">上游服务</text>
+          <text class="node-sub" x="95" y="331" text-anchor="middle">8080 管线</text>
+        </g>
+
+        <line class="arrow" x1="170" y1="46" x2="264" y2="46" marker-end="url(#a2)"/>
+        <text class="link-label" x="217" y="40" text-anchor="middle">① 登录一次</text>
+
+        <line class="arrow muted" x1="270" y1="66" x2="176" y2="66" marker-end="url(#m2)"/>
+        <text class="link-label" x="217" y="84" text-anchor="middle">用户 token</text>
+
+        <line class="arrow" x1="95" y1="72" x2="95" y2="104" marker-end="url(#a2)"/>
+        <text class="link-label" x="103" y="92">②</text>
+
+        <line class="arrow" x1="95" y1="162" x2="95" y2="194" marker-end="url(#a2)"/>
+        <text class="link-label" x="103" y="182">带用户 token</text>
+
+        <line class="arrow" x1="170" y1="226" x2="264" y2="226" marker-end="url(#a2)"/>
+        <text class="link-label" x="217" y="220" text-anchor="middle">③ 换票</text>
+
+        <line class="arrow muted" x1="270" y1="246" x2="176" y2="246" marker-end="url(#m2)"/>
+        <text class="link-label" x="217" y="264" text-anchor="middle">新 token, sub=用户</text>
+
+        <line class="arrow" x1="95" y1="252" x2="95" y2="284" marker-end="url(#a2)"/>
+        <text class="link-label" x="103" y="272">④ Bearer</text>
+
+        <g class="badge">
+          <rect x="190" y="306" width="160" height="28" rx="14"/>
+          <text x="270" y="325" text-anchor="middle">上游看到：真实用户</text>
+        </g>
+      </svg>
+      <figcaption>用户登录一次，LiteLLM 拿用户 token 去 Keycloak 换每个上游的票。网关不保存长期凭证。</figcaption>
+    </figure>
+    <div class="facts">
+      <p><strong>适合</strong>同一 realm 里的自家系统，需要真实用户的审计和权限。</p>
+      <p><strong>前提</strong>Keycloak 开 token-exchange 特性，LiteLLM 入口接受用户 JWT。</p>
+      <p><strong>代价</strong>Keycloak 侧要配客户端交换权限，LiteLLM 侧是企业版能力。</p>
+      <p><strong>体验</strong>登录一次后无感，每个上游自动换票。</p>
+    </div>
+    <p class="callout warn">当前 OSS 构建里，MCP 入站 JWT 和 IdP token exchange 都有企业版门槛。</p>
+  </section>
+
+  <section class="scheme" aria-labelledby="s3">
+    <div class="scheme-head">
+      <span class="num">03</span>
+      <div>
+        <h2>每用户授权</h2>
+        <p class="kicker">authorization code</p>
+      </div>
+      <span class="verdict">上游看到：真实用户</span>
+    </div>
+    <figure>
+      <svg class="diagram" viewBox="0 0 460 270" role="img" aria-label="用户对上游的授权服务器授权一次，授权服务器把 access 和 refresh token 发给 LiteLLM，LiteLLM 按用户保存，之后调用上游时使用该用户的 token。">
+        <defs>
+          <marker id="a3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="m-accent" d="M0,0 L10,5 L0,10 z"/>
+          </marker>
+        </defs>
+
+        <g class="node client">
+          <rect x="20" y="20" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="43" text-anchor="middle">用户</text>
+          <text class="node-sub" x="95" y="61" text-anchor="middle">第一次要点同意</text>
+        </g>
+        <g class="node idp">
+          <rect x="270" y="20" width="170" height="52" rx="10"/>
+          <text class="node-name" x="355" y="43" text-anchor="middle">上游授权服务器</text>
+          <text class="node-sub" x="355" y="61" text-anchor="middle">每个上游各自一个</text>
+        </g>
+        <g class="node client">
+          <rect x="20" y="110" width="150" height="52" rx="10"/>
+          <text class="node-name" x="95" y="133" text-anchor="middle">Claude Code</text>
+          <text class="node-sub" x="95" y="151" text-anchor="middle">MCP 客户端</text>
+        </g>
+        <g class="node gateway">
+          <rect x="270" y="110" width="170" height="52" rx="10"/>
+          <text class="node-name" x="355" y="133" text-anchor="middle">LiteLLM</text>
+          <text class="node-sub" x="355" y="151" text-anchor="middle">MCP 网关</text>
+        </g>
+        <g class="node upstream">
+          <rect x="270" y="200" width="170" height="52" rx="10"/>
+          <text class="node-name" x="355" y="223" text-anchor="middle">上游服务</text>
+          <text class="node-sub" x="355" y="241" text-anchor="middle">看到：真实用户</text>
+        </g>
+
+        <line class="arrow" x1="170" y1="46" x2="264" y2="46" marker-end="url(#a3)"/>
+        <text class="link-label" x="217" y="40" text-anchor="middle">① 授权一次</text>
+
+        <line class="arrow" x1="355" y1="72" x2="355" y2="104" marker-end="url(#a3)"/>
+        <text class="link-label" x="347" y="92" text-anchor="end">access + refresh token</text>
+
+        <line class="arrow" x1="170" y1="136" x2="264" y2="136" marker-end="url(#a3)"/>
+        <text class="link-label" x="217" y="130" text-anchor="middle">虚拟 key</text>
+
+        <line class="arrow" x1="355" y1="162" x2="355" y2="194" marker-end="url(#a3)"/>
+        <text class="link-label" x="347" y="182" text-anchor="end">Bearer 用户 token</text>
+      </svg>
+      <figcaption>每个用户对每个上游授权一次，LiteLLM 按用户保存 refresh token，存在 LiteLLM_MCPUserCredentials 表里。</figcaption>
+    </figure>
+    <div class="facts">
+      <p><strong>适合</strong>外部或异构服务，token 由每个上游自己签发。</p>
+      <p><strong>前提</strong>上游有标准 OAuth 授权服务器，用户愿意点一次同意。</p>
+      <p><strong>代价</strong>网关长期保存高价值 refresh token，要处理加密、撤销和解绑。</p>
+      <p><strong>体验</strong>每个上游一次同意页，同一个 IdP 下不用再输密码。</p>
+    </div>
+    <p class="callout warn">和 token exchange 一样是用户身份，区别是这里每个上游各签各的票。</p>
+  </section>
+
+  <section class="compare" aria-labelledby="cmp">
+    <h2 id="cmp">放在一起看</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>方式</th>
+            <th>上游看到谁</th>
+            <th>用户操作</th>
+            <th>凭证存储</th>
+            <th>关键前提</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>服务账号直连</td>
+            <td>一个服务账号</td>
+            <td>无</td>
+            <td>不存用户凭证</td>
+            <td>Keycloak 服务账号 client</td>
+          </tr>
+          <tr>
+            <td>用户身份交换</td>
+            <td>真实用户</td>
+            <td>登录一次</td>
+            <td>不存长期凭证</td>
+            <td>IdP 支持 token exchange，LiteLLM 企业版</td>
+          </tr>
+          <tr>
+            <td>每用户授权</td>
+            <td>真实用户</td>
+            <td>每个上游授权一次</td>
+            <td>按用户存 refresh token</td>
+            <td>上游有 OAuth 授权服务器</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="closing"><strong>现在的建议。</strong>先用服务账号把只读工具跑通，上游看到的是服务账号，但用户归因仍留在 LiteLLM 的 key 和调用日志里。需要真实用户到达上游时，再按系统归属选后两种：自家系统走交换，外部服务走每用户授权。</p>
+  </section>
+
+  <footer>基于 2026-12-11 本机环境核对。OSS 构建的认证门槛以当时代码为准。</footer>
+</div>
